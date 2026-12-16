@@ -5,7 +5,7 @@ A public website plus a staff portal for a hookah lounge and restaurant.
 | Who | What they can do |
 |---|---|
 | **Visitors** | See the website: about, hookah/food/drinks menu, hours, address, phone. |
-| **Staff** | Sign in and enter **their own tips** (cash + card, per shift) and **their own spendings** (money spent for work). |
+| **Staff** | Sign in and enter **their own tips** (cash + card, per shift), **their own spendings** (money spent for work), and **report shortages** (cash short in the register, supplies running low or out). |
 | **Owner** | Sees everything on the **dashboard**, approves spendings, adds staff, **chooses what each person is allowed to do**, keeps the list of **licenses** and gets reminded **one week before** each one expires. |
 
 ## What's inside
@@ -17,12 +17,15 @@ A public website plus a staff portal for a hookah lounge and restaurant.
   - **Dashboard** — totals for any dates (this week / month / last month…), tips per day chart,
     a table per employee (shifts, hours, cash, card, tips per hour, spendings), latest entries,
     license warnings, and **CSV download** of tips and spendings (for payroll / Excel).
+  - **Shortages** — staff report cash short (with the amount) or supplies low / out (coal, tobacco, mint…),
+    with details and an *urgent* flag. The owner is **notified right away** (bell + email), sees open shortages
+    at the top of the dashboard, and marks them resolved with a note that the employee sees.
   - **Approve spendings** — approve or reject; the employee is notified.
   - **Staff & permissions** — add staff with a temporary password (they pick their own at first sign in),
     edit details, reset passwords, turn off access for people who leave (their history is kept).
   - **Licenses** — name, number, issued by, issue and expiry date, notes. Colour-coded status.
   - **Website** — edit business name, tagline, about, hours, contact and the three menus.
-  - **Notifications** bell — license reminders and spending decisions.
+  - **Notifications** bell — shortage reports, license reminders and spending decisions.
 
 ### Permissions the owner can give
 
@@ -34,11 +37,13 @@ Each staff member has their own checklist (only the owner can change it):
 | Enter their own spendings | add/edit their spendings while pending |
 | See the dashboard | see everyone's tips & spendings, download CSVs |
 | Approve or reject spendings | review other people's spendings |
+| Report shortages | report cash short or supplies running out |
+| See and resolve shortage reports | see everyone's reports, resolve them, and get notified like the owner |
 | Add staff… | add staff, edit details, reset passwords |
 | Add and edit business licenses | manage licenses and get the reminders too |
 | Edit the public website | change hours, menu, contact |
 
-New staff get *Enter tips* and *Enter spendings* by default. The owner always has everything.
+New staff get *Enter tips*, *Enter spendings* and *Report shortages* by default. The owner always has everything.
 
 ### License reminders
 

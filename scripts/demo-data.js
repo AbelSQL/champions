@@ -15,10 +15,10 @@ const ymd = (d) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0
 const daysFromNow = (n) => { const d = new Date(); d.setDate(d.getDate() + n); return ymd(d); };
 
 const staff = [
-  ['Layla Haddad', 'layla@champions.local', 'Manager', ['log_tips', 'log_expenses', 'view_reports', 'approve_expenses']],
-  ['Omar Saleh', 'omar@champions.local', 'Hookah master', ['log_tips', 'log_expenses']],
-  ['Maria Lopez', 'maria@champions.local', 'Waiter', ['log_tips', 'log_expenses']],
-  ['Jake Turner', 'jake@champions.local', 'Bartender', ['log_tips']],
+  ['Layla Haddad', 'layla@champions.local', 'Manager', ['log_tips', 'log_expenses', 'report_shortages', 'view_reports', 'approve_expenses', 'handle_shortages']],
+  ['Omar Saleh', 'omar@champions.local', 'Hookah master', ['log_tips', 'log_expenses', 'report_shortages']],
+  ['Maria Lopez', 'maria@champions.local', 'Waiter', ['log_tips', 'log_expenses', 'report_shortages']],
+  ['Jake Turner', 'jake@champions.local', 'Bartender', ['log_tips', 'report_shortages']],
 ];
 const ids = [];
 for (const [name, email, position, perms] of staff) {
@@ -48,6 +48,16 @@ if (!db.prepare('SELECT COUNT(*) n FROM tips').get().n) {
   exp.run(ids[1], daysFromNow(-2), 'Supplies', 35, 'Hoses and foil', 'pending');
   exp.run(ids[2], daysFromNow(-1), 'Transport', 18.75, 'Taxi for supply pickup', 'pending');
   exp.run(ids[0], daysFromNow(-3), 'Cleaning', 12.4, 'Glass cleaner', 'rejected');
+}
+
+if (!db.prepare('SELECT COUNT(*) n FROM shortages').get().n) {
+  const ins = db.prepare("INSERT INTO shortages (user_id, kind, item, amount, urgent, notes, created_at) VALUES (?, ?, ?, ?, ?, ?, datetime('now', ?))");
+  ins.run(ids[1], 'stock', 'Coconut coal', null, 1, 'Only half a box left for tonight.', '-2 hours');
+  ins.run(ids[3], 'cash', 'Cash register', 18, 0, 'Bar register $18 short at closing. Counted twice.', '-20 hours');
+  const owner = db.prepare("SELECT id FROM users WHERE role = 'owner'").get().id;
+  const notify = db.prepare('INSERT INTO notifications (user_id, title, body, link) VALUES (?, ?, ?, ?)');
+  notify.run(owner, 'Cash short $18.00 (reported by Jake Turner)', 'Type: Cash short (register)\nAmount short: $18.00\nDetails: Bar register $18 short at closing. Counted twice.', '#shortages');
+  notify.run(owner, 'URGENT — Running out: Coconut coal (reported by Omar Saleh)', 'Type: Supplies low / out\nWhat: Coconut coal\nDetails: Only half a box left for tonight.', '#shortages');
 }
 
 if (!db.prepare('SELECT COUNT(*) n FROM licenses').get().n) {

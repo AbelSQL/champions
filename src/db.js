@@ -58,6 +58,22 @@ CREATE TABLE IF NOT EXISTS expenses (
 );
 CREATE INDEX IF NOT EXISTS expenses_by_date ON expenses(spent_on);
 
+-- Shortages reported by staff: cash missing from the register, supplies running out, etc.
+CREATE TABLE IF NOT EXISTS shortages (
+  id              INTEGER PRIMARY KEY AUTOINCREMENT,
+  user_id         INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  kind            TEXT NOT NULL CHECK (kind IN ('cash','stock','other')),
+  item            TEXT,
+  amount          REAL,
+  urgent          INTEGER NOT NULL DEFAULT 0,
+  notes           TEXT,
+  status          TEXT NOT NULL DEFAULT 'open' CHECK (status IN ('open','resolved')),
+  resolved_by     INTEGER REFERENCES users(id) ON DELETE SET NULL,
+  resolved_at     TEXT,
+  resolution_note TEXT,
+  created_at      TEXT NOT NULL DEFAULT (datetime('now'))
+);
+
 CREATE TABLE IF NOT EXISTS licenses (
   id              INTEGER PRIMARY KEY AUTOINCREMENT,
   name            TEXT NOT NULL,

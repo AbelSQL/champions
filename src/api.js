@@ -12,6 +12,11 @@ const { DEFAULT_SITE } = require('./db');
 const SHIFTS = ['morning', 'afternoon', 'evening', 'late night', 'double'];
 const EXPENSE_CATEGORIES = ['Supplies', 'Hookah / Coals', 'Food & Ingredients', 'Cleaning', 'Transport', 'Repairs', 'Other'];
 const EXPENSE_STATUSES = ['pending', 'approved', 'rejected'];
+const SHORTAGE_KINDS = {
+  cash: 'Cash short (register)',
+  stock: 'Supplies low / out',
+  other: 'Other shortage',
+};
 
 function createApi(db, config) {
   const r = express.Router();
@@ -68,6 +73,7 @@ function createApi(db, config) {
   r.get('/meta', h(() => ({
     permissions: PERMISSIONS, shifts: SHIFTS, expense_categories: EXPENSE_CATEGORIES,
     reminder_days: config.reminderDays, default_staff_permissions: DEFAULT_STAFF_PERMISSIONS,
+    shortage_kinds: SHORTAGE_KINDS,
   })));
 
   /* --------------------------------------------------------------- auth */
@@ -279,7 +285,12 @@ function createApi(db, config) {
     const licenses = db.prepare('SELECT * FROM licenses ORDER BY expires_on').all()
       .map(licenseView).filter((l) => l.status !== 'ok');
 
-    return { from, to, tips, expenses, by_staff: byStaff, daily, licenses_attention: licenses };
+    const shortagesOpen = db.prepare(
+      `SELECT s.*, u.name AS user_name FROM shortages s JOIN users u ON u.id = s.user_id
+        WHERE s.status = 'open' ORDER BY s.urgent DESC, s.id DESC LIMIT 20`
+    ).all();
+
+    return { from, to, tips, expenses, by_staff: byStaff, daily, licenses_attention: licenses, shortages_open: shortagesOpen };
   }));
 
   function csv(rows, columns) {
@@ -415,6 +426,102 @@ function createApi(db, config) {
   r.delete('/licenses/:id', requirePermission('manage_licenses'), h((req) => {
     const { changes } = db.prepare('DELETE FROM licenses WHERE id = ?').run(Number(req.params.id));
     return { ok: true, deleted: changes };
+  }));
+
+  /* ---------------------------------------------------------- shortages */
+
+  const money2 = (n) => '$' + Number(n).toFixed(2);
+  function shortageTitle(s, who) {
+    const what = s.kind === 'cash' ? `Cash short ${money2(s.amount)}`
+      : s.kind === 'stock' ? `Running out: ${s.item}` : `Shortage: ${s.item}`;
+    return `${s.urgent ? 'URGENT — ' : ''}${what} (reported by ${who})`;
+  }
+
+  r.get('/shortages', requireAuth, h((req) => {
+    const asked = req.query.user_id;
+    let userId = req.user.id;
+    if (asked && asked !== 'me') {
+      if (!can(req, 'handle_shortages')) throw new v.ValidationError('You can only see your own reports.');
+      userId = asked === 'all' ? null : Number(asked);
+    }
+    const status = req.query.status && req.query.status !== 'all' ? v.oneOf(req.query.status, 'Status', ['open', 'resolved']) : null;
+    const args = [];
+    let where = '1=1';
+    if (userId) { where += ' AND s.user_id = ?'; args.push(userId); }
+    if (status) { where += ' AND s.status = ?'; args.push(status); }
+    return db.prepare(
+      `SELECT s.*, u.name AS user_name, rv.name AS resolved_by_name
+         FROM shortages s JOIN users u ON u.id = s.user_id LEFT JOIN users rv ON rv.id = s.resolved_by
+        WHERE ${where} ORDER BY (s.status = 'open') DESC, s.urgent DESC, s.id DESC LIMIT 200`
+    ).all(...args);
+  }));
+
+  r.post('/shortages', requirePermission('report_shortages'), h((req, res) => {
+    const b = req.body || {};
+    const kind = v.oneOf(b.kind, 'Type', Object.keys(SHORTAGE_KINDS));
+    let amount = null;
+    let item = v.text(b.item, 'What is short', { optional: true, max: 120 });
+    if (kind === 'cash') {
+      amount = v.money(b.amount, 'Amount short');
+      if (!amount) throw new v.ValidationError('Enter how much cash is short.');
+      item = item || 'Cash register';
+    } else if (!item) {
+      throw new v.ValidationError(kind === 'stock' ? 'Say what is running low (e.g. coconut coal).' : 'Say what is short.');
+    }
+    const s = {
+      kind, item, amount, urgent: b.urgent ? 1 : 0,
+      notes: v.text(b.notes, 'Details', { optional: true, max: 1000 }),
+    };
+    const info = db.prepare('INSERT INTO shortages (user_id, kind, item, amount, urgent, notes) VALUES (?, ?, ?, ?, ?, ?)')
+      .run(req.user.id, s.kind, s.item, s.amount, s.urgent, s.notes);
+
+    // Tell the owner (and anyone allowed to handle shortages) right away.
+    const title = shortageTitle(s, req.user.name);
+    const body = [
+      `Type: ${SHORTAGE_KINDS[kind]}`,
+      kind === 'cash' ? `Amount short: ${money2(amount)}` : `What: ${item}`,
+      s.notes ? `Details: ${s.notes}` : null,
+      `Reported by: ${req.user.name}${req.user.position ? ' (' + req.user.position + ')' : ''}`,
+    ].filter(Boolean).join('\n');
+    const notify = db.prepare('INSERT INTO notifications (user_id, title, body, link) VALUES (?, ?, ?, ?)');
+    for (const u of db.prepare(
+      `SELECT DISTINCT u.id FROM users u
+         LEFT JOIN user_permissions p ON p.user_id = u.id AND p.permission = 'handle_shortages'
+        WHERE u.active = 1 AND u.id != ? AND (u.role = 'owner' OR p.user_id IS NOT NULL)`
+    ).all(req.user.id)) notify.run(u.id, title, body, '#shortages');
+    config.emailOwner?.(title, body);
+
+    res.status(201);
+    return db.prepare('SELECT * FROM shortages WHERE id = ?').get(info.lastInsertRowid);
+  }));
+
+  r.post('/shortages/:id/resolve', requirePermission('handle_shortages'), h((req, res) => {
+    const row = db.prepare('SELECT * FROM shortages WHERE id = ?').get(Number(req.params.id));
+    if (!row) return res.status(404).json({ error: 'Not found.' });
+    const status = v.oneOf(req.body?.status || 'resolved', 'Status', ['open', 'resolved']);
+    const note = v.text(req.body?.note, 'Note', { optional: true, max: 500 });
+    if (status === 'resolved') {
+      db.prepare('UPDATE shortages SET status = ?, resolved_by = ?, resolved_at = ?, resolution_note = ? WHERE id = ?')
+        .run(status, req.user.id, new Date().toISOString(), note, row.id);
+      if (row.user_id !== req.user.id) {
+        db.prepare('INSERT INTO notifications (user_id, title, body, link) VALUES (?, ?, ?, ?)').run(
+          row.user_id, `Your shortage report was handled: ${row.kind === 'cash' ? 'cash short ' + money2(row.amount) : row.item}`,
+          note ? `${req.user.name}: ${note}` : `Marked as resolved by ${req.user.name}.`, '#shortages');
+      }
+    } else {
+      db.prepare("UPDATE shortages SET status = 'open', resolved_by = NULL, resolved_at = NULL, resolution_note = NULL WHERE id = ?").run(row.id);
+    }
+    return db.prepare('SELECT * FROM shortages WHERE id = ?').get(row.id);
+  }));
+
+  r.delete('/shortages/:id', requireAuth, h((req, res) => {
+    const found = ownedOrOwner('shortages', req);
+    if (found.error) return res.status(found.status).json({ error: found.error });
+    if (found.row.status !== 'open' && req.user.role !== 'owner') {
+      return res.status(400).json({ error: 'This report was already handled and can no longer be deleted.' });
+    }
+    db.prepare('DELETE FROM shortages WHERE id = ?').run(found.row.id);
+    return { ok: true };
   }));
 
   /* ------------------------------------------------------ notifications */

@@ -60,6 +60,11 @@ function createApp(options = {}) {
     reminderDays: reminderOptions.reminderDays,
     secureCookies: String(env.SECURE_COOKIES || '').toLowerCase() === 'true',
     onLicensesChanged: () => checkLicenses(db, mailer, reminderOptions).catch((e) => console.error(e)),
+    emailOwner: (subject, text) => {
+      const owners = db.prepare("SELECT email FROM users WHERE role = 'owner' AND active = 1").all().map((u) => u.email);
+      const to = [...new Set([...owners, ...reminderOptions.extraEmails])];
+      if (to.length) mailer.send({ to, subject, text }).catch((e) => console.error('Could not send email:', e.message));
+    },
   }));
   app.use(express.static(path.join(__dirname, 'public'), { extensions: ['html'] }));
   app.get('/staff', (_req, res) => res.redirect('/login'));

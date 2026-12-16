@@ -5,7 +5,7 @@
  */
 (function () {
   'use strict';
-  const KEY = 'champions-preview-v1';
+  const KEY = 'champions-preview-v2';
   const SESSION = 'champions-preview-session';
 
   const PERMISSIONS = {
@@ -13,12 +13,15 @@
     log_expenses: 'Enter their own spendings',
     view_reports: "See the dashboard and everyone's tips & spendings",
     approve_expenses: 'Approve or reject spendings',
+    report_shortages: 'Report shortages (cash short, supplies running out)',
+    handle_shortages: 'See and resolve shortage reports, and get notified',
     manage_staff: 'Add staff, edit their details and reset passwords',
     manage_licenses: 'Add and edit business licenses',
     edit_website: 'Edit the public website (hours, menu, contact)',
   };
   const ALL = Object.keys(PERMISSIONS);
-  const DEFAULT_PERMS = ['log_tips', 'log_expenses'];
+  const DEFAULT_PERMS = ['log_tips', 'log_expenses', 'report_shortages'];
+  const SHORTAGE_KINDS = { cash: 'Cash short (register)', stock: 'Supplies low / out', other: 'Other shortage' };
   const SHIFTS = ['morning', 'afternoon', 'evening', 'late night', 'double'];
   const CATEGORIES = ['Supplies', 'Hookah / Coals', 'Food & Ingredients', 'Cleaning', 'Transport', 'Repairs', 'Other'];
   const STATUSES = ['pending', 'approved', 'rejected'];
@@ -34,7 +37,7 @@
   /* ------------------------------------------------------------ sample data */
 
   function sampleData() {
-    const db = { seq: 100, users: [], perms: {}, tips: [], expenses: [], licenses: [], reminders: [], notifications: [], site: {} };
+    const db = { seq: 100, users: [], perms: {}, tips: [], expenses: [], shortages: [], licenses: [], reminders: [], notifications: [], site: {} };
     db.site = {
       business_name: 'Champions', tagline: 'Hookah Lounge & Restaurant',
       about: 'Premium hookah, great food and a relaxed atmosphere. Bring your friends, catch the game and stay a while.',
@@ -53,10 +56,10 @@
     };
     addUser('Owner', 'owner@champions.local', 'Owner', 'owner', 'owner-pass-1', []);
     const ids = [
-      addUser('Layla Haddad', 'layla@champions.local', 'Manager', 'staff', 'demo-pass-1', ['log_tips', 'log_expenses', 'view_reports', 'approve_expenses']),
-      addUser('Omar Saleh', 'omar@champions.local', 'Hookah master', 'staff', 'demo-pass-1', ['log_tips', 'log_expenses']),
-      addUser('Maria Lopez', 'maria@champions.local', 'Waiter', 'staff', 'demo-pass-1', ['log_tips', 'log_expenses']),
-      addUser('Jake Turner', 'jake@champions.local', 'Bartender', 'staff', 'demo-pass-1', ['log_tips']),
+      addUser('Layla Haddad', 'layla@champions.local', 'Manager', 'staff', 'demo-pass-1', ['log_tips', 'log_expenses', 'report_shortages', 'view_reports', 'approve_expenses', 'handle_shortages']),
+      addUser('Omar Saleh', 'omar@champions.local', 'Hookah master', 'staff', 'demo-pass-1', ['log_tips', 'log_expenses', 'report_shortages']),
+      addUser('Maria Lopez', 'maria@champions.local', 'Waiter', 'staff', 'demo-pass-1', ['log_tips', 'log_expenses', 'report_shortages']),
+      addUser('Jake Turner', 'jake@champions.local', 'Bartender', 'staff', 'demo-pass-1', ['log_tips', 'report_shortages']),
     ];
     // Same pattern every time so the preview looks the same for everyone.
     let seed = 7;
@@ -79,6 +82,11 @@
     exp(ids[1], -2, 'Supplies', 35, 'Hoses and foil', 'pending');
     exp(ids[2], -1, 'Transport', 18.75, 'Taxi for supply pickup', 'pending');
     exp(ids[0], -3, 'Cleaning', 12.4, 'Glass cleaner', 'rejected');
+    const ago = (h) => new Date(Date.now() - h * 36e5).toISOString().slice(0, 19).replace('T', ' ');
+    db.shortages.push({ id: ++db.seq, user_id: ids[1], kind: 'stock', item: 'Coconut coal', amount: null, urgent: 1, notes: 'Only half a box left for tonight.', status: 'open', resolved_by: null, resolved_at: null, resolution_note: null, created_at: ago(2) });
+    db.shortages.push({ id: ++db.seq, user_id: ids[3], kind: 'cash', item: 'Cash register', amount: 18, urgent: 0, notes: 'Bar register $18 short at closing. Counted twice.', status: 'open', resolved_by: null, resolved_at: null, resolution_note: null, created_at: ago(20) });
+    db.notifications.push({ id: ++db.seq, user_id: 101, title: 'Cash short $18.00 (reported by Jake Turner)', body: 'Type: Cash short (register)\nAmount short: $18.00\nDetails: Bar register $18 short at closing. Counted twice.', link: '#shortages', read_at: null, created_at: ago(20) });
+    db.notifications.push({ id: ++db.seq, user_id: 101, title: 'URGENT — Running out: Coconut coal (reported by Omar Saleh)', body: 'Type: Supplies low / out\nWhat: Coconut coal\nDetails: Only half a box left for tonight.', link: '#shortages', read_at: null, created_at: ago(2) });
     const lic = (name, num, issuer, issued, expires) => db.licenses.push({ id: ++db.seq, name, license_number: num, issuer,
       issued_on: daysFromNow(issued), expires_on: daysFromNow(expires), notes: null, created_at: created });
     lic('Tobacco / Hookah license', 'TOB-2291', 'State Revenue Department', -360, 6);
@@ -160,7 +168,7 @@
     const at = (re) => (m = path.match(re));
 
     if (method === 'GET' && path === '/site') return { ...db.site };
-    if (method === 'GET' && path === '/meta') return { permissions: PERMISSIONS, shifts: SHIFTS, expense_categories: CATEGORIES, reminder_days: REMINDER_DAYS, default_staff_permissions: DEFAULT_PERMS };
+    if (method === 'GET' && path === '/meta') return { permissions: PERMISSIONS, shifts: SHIFTS, expense_categories: CATEGORIES, reminder_days: REMINDER_DAYS, default_staff_permissions: DEFAULT_PERMS, shortage_kinds: SHORTAGE_KINDS };
 
     if (method === 'POST' && path === '/auth/login') {
       const u = db.users.find((x) => x.email === String(body.email || '').trim().toLowerCase());
@@ -255,6 +263,7 @@
       return { from, to,
         tips: { cash: sum(tips, (t) => t.cash_tips), card: sum(tips, (t) => t.card_tips), hours: sum(tips, (t) => t.hours), shifts: tips.length },
         expenses, by_staff, daily: Object.keys(daily).sort().map((day) => ({ day, total: daily[day] })),
+        shortages_open: db.shortages.filter((x) => x.status === 'open').sort((a, b) => b.urgent - a.urgent || b.id - a.id).slice(0, 20).map((x) => ({ ...x, user_name: nameOf(x.user_id) })),
         licenses_attention: db.licenses.map(licView).filter((l) => l.status !== 'ok').sort((a, b) => a.expires_on.localeCompare(b.expires_on)) };
     }
 
@@ -293,6 +302,52 @@
       need('manage_staff'); const u = editable(m[1]);
       u.password = vPass(body.password); u.must_change_password = u.id === me.id ? 0 : 1;
       return { ok: true };
+    }
+
+    /* shortages */
+    if (method === 'GET' && path === '/shortages') {
+      auth();
+      const a = q.get('user_id');
+      let uid = me.id;
+      if (a && a !== 'me') { if (!me.permissions.includes('handle_shortages')) throw new Bad('You can only see your own reports.'); uid = a === 'all' ? null : Number(a); }
+      const st = q.get('status') && q.get('status') !== 'all' ? vOne(q.get('status'), 'Status', ['open', 'resolved']) : null;
+      return db.shortages.filter((x) => (!uid || x.user_id === uid) && (!st || x.status === st))
+        .sort((a2, b) => (b.status === 'open') - (a2.status === 'open') || b.urgent - a2.urgent || b.id - a2.id)
+        .map((x) => ({ ...x, user_name: nameOf(x.user_id), resolved_by_name: x.resolved_by ? nameOf(x.resolved_by) : null }));
+    }
+    if (method === 'POST' && path === '/shortages') {
+      need('report_shortages');
+      const kind = vOne(body.kind, 'Type', Object.keys(SHORTAGE_KINDS));
+      let amount = null, item = vText(body.item, 'What is short', true, 120);
+      if (kind === 'cash') { amount = vMoney(body.amount, 'Amount short'); if (!amount) throw new Bad('Enter how much cash is short.'); item = item || 'Cash register'; }
+      else if (!item) throw new Bad(kind === 'stock' ? 'Say what is running low (e.g. coconut coal).' : 'Say what is short.');
+      const row = { id: ++db.seq, user_id: me.id, kind, item, amount, urgent: body.urgent ? 1 : 0, notes: vText(body.notes, 'Details', true, 1000),
+        status: 'open', resolved_by: null, resolved_at: null, resolution_note: null, created_at: nowSql() };
+      db.shortages.push(row);
+      const what = kind === 'cash' ? `Cash short $${amount.toFixed(2)}` : kind === 'stock' ? `Running out: ${item}` : `Shortage: ${item}`;
+      const title = `${row.urgent ? 'URGENT — ' : ''}${what} (reported by ${me.name})`;
+      const text = [`Type: ${SHORTAGE_KINDS[kind]}`, kind === 'cash' ? `Amount short: $${amount.toFixed(2)}` : `What: ${item}`, row.notes && `Details: ${row.notes}`,
+        `Reported by: ${me.name}${me.position ? ' (' + me.position + ')' : ''}`].filter(Boolean).join('\n');
+      db.users.filter((u) => u.active && u.id !== me.id && (u.role === 'owner' || (db.perms[u.id] || []).includes('handle_shortages')))
+        .forEach((u) => notify(u.id, title, text, '#shortages'));
+      return row;
+    }
+    if (method === 'POST' && at(/^\/shortages\/(\d+)\/resolve$/)) {
+      need('handle_shortages');
+      const row = db.shortages.find((x) => x.id === Number(m[1])); if (!row) throw new Bad('Not found.', 404);
+      const status = vOne(body.status || 'resolved', 'Status', ['open', 'resolved']);
+      if (status === 'resolved') {
+        const note = vText(body.note, 'Note', true);
+        Object.assign(row, { status, resolved_by: me.id, resolved_at: new Date().toISOString(), resolution_note: note });
+        if (row.user_id !== me.id) notify(row.user_id, `Your shortage report was handled: ${row.kind === 'cash' ? 'cash short $' + row.amount.toFixed(2) : row.item}`,
+          note ? `${me.name}: ${note}` : `Marked as resolved by ${me.name}.`, '#shortages');
+      } else Object.assign(row, { status: 'open', resolved_by: null, resolved_at: null, resolution_note: null });
+      return row;
+    }
+    if (method === 'DELETE' && at(/^\/shortages\/(\d+)$/)) {
+      auth(); const row = own(db.shortages, m[1]);
+      if (row.status !== 'open' && me.role !== 'owner') throw new Bad('This report was already handled and can no longer be deleted.');
+      db.shortages = db.shortages.filter((x) => x !== row); return { ok: true };
     }
 
     /* licenses */
@@ -349,7 +404,7 @@
     let status = 200, out;
     try {
       out = handle(method, path, url.searchParams, body, me);
-      if (method === 'POST' && /^\/(tips|expenses|staff|licenses)$/.test(path)) status = 201;
+      if (method === 'POST' && /^\/(tips|expenses|staff|licenses|shortages)$/.test(path)) status = 201;
       if (method !== 'GET') save();
     } catch (e) {
       status = e.status || 500; out = { error: e.status ? e.message : 'Something went wrong.' };

@@ -173,6 +173,44 @@ test('staff portal end to end', async (t) => {
     assert.equal(r.body.unknown_key, undefined);
   });
 
+  await t.test('shortages: staff report, owner is notified and resolves', async () => {
+    const add = await owner.post('/staff', { name: 'Rita Runner', email: 'rita@test.com', password: 'rita-pass-1' });
+    assert.ok(add.body.permissions.includes('report_shortages'), 'new staff can report shortages by default');
+    const rita = client();
+    await rita.login('rita@test.com', 'rita-pass-1');
+    sentMail.length = 0;
+
+    assert.equal((await rita.post('/shortages', { kind: 'cash' })).status, 400, 'cash needs an amount');
+    assert.equal((await rita.post('/shortages', { kind: 'stock' })).status, 400, 'stock needs an item');
+    const cash = await rita.post('/shortages', { kind: 'cash', amount: 25, notes: 'Short at closing', urgent: true });
+    assert.equal(cash.status, 201);
+    const coal = await rita.post('/shortages', { kind: 'stock', item: 'Coconut coal' });
+    assert.equal(coal.status, 201);
+
+    const n = await owner.get('/notifications');
+    const titles = n.body.items.map((i) => i.title);
+    assert.ok(titles.includes('URGENT — Cash short $25.00 (reported by Rita Runner)'), titles.join(' | '));
+    assert.ok(titles.includes('Running out: Coconut coal (reported by Rita Runner)'));
+    assert.equal(sentMail.length, 2);
+    assert.match(sentMail[0].subject, /Cash short \$25\.00/);
+
+    // Staff see only their own; they cannot list everyone's or resolve.
+    assert.equal((await rita.get('/shortages?user_id=all')).status, 400);
+    assert.equal((await rita.post(`/shortages/${cash.body.id}/resolve`, { status: 'resolved' })).status, 403);
+
+    const dash = await owner.get('/dashboard');
+    assert.equal(dash.body.shortages_open.length, 2);
+    assert.equal(dash.body.shortages_open[0].urgent, 1, 'urgent first');
+
+    const res = await owner.post(`/shortages/${coal.body.id}/resolve`, { status: 'resolved', note: 'Ordered 4 boxes' });
+    assert.equal(res.body.status, 'resolved');
+    const rn = await rita.get('/notifications');
+    assert.match(rn.body.items[0].title, /handled: Coconut coal/);
+    assert.match(rn.body.items[0].body, /Ordered 4 boxes/);
+    assert.equal((await rita.del(`/shortages/${coal.body.id}`)).status, 400, 'cannot delete a handled report');
+    assert.equal((await owner.get('/shortages?user_id=all&status=open')).body.length, 1);
+  });
+
   await t.test('non-JSON writes are refused', async () => {
     const res = await fetch(server.address() && `http://127.0.0.1:${server.address().port}/api/auth/login`, {
       method: 'POST', headers: { 'Content-Type': 'application/x-www-form-urlencoded' }, body: 'email=a&password=b',

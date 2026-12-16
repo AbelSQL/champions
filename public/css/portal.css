@@ -180,3 +180,15 @@ tr.lic-expiring td:first-child { box-shadow: inset 3px 0 0 var(--warning); }
 
 /* Dates and money stay on one line; the table scrolls sideways on small screens. */
 td:first-child { white-space: nowrap; }
+
+/* Shortages */
+.shortage-list { display: flex; flex-direction: column; gap: .6rem; }
+.shortage { display: flex; justify-content: space-between; gap: 1rem; flex-wrap: wrap; padding: .8rem 1rem; border: 1px solid var(--line); border-radius: 10px; background: #fff; }
+.shortage.open { box-shadow: inset 3px 0 0 var(--warning); }
+.shortage.urgent { box-shadow: inset 3px 0 0 var(--critical); background: #fffafa; }
+.shortage.done { opacity: .8; }
+.shortage-main { display: flex; flex-direction: column; gap: .15rem; min-width: 0; flex: 1; }
+.shortage-title { display: flex; align-items: center; gap: .2rem; flex-wrap: wrap; }
+.shortage-notes { margin: .3rem 0 0; }
+.shortage .row-actions { align-self: center; }
+[hidden] { display: none !important; }
