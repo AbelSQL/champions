@@ -51,13 +51,17 @@ if (!db.prepare('SELECT COUNT(*) n FROM tips').get().n) {
 }
 
 if (!db.prepare('SELECT COUNT(*) n FROM shortages').get().n) {
-  const ins = db.prepare("INSERT INTO shortages (user_id, kind, item, amount, urgent, notes, created_at) VALUES (?, ?, ?, ?, ?, ?, datetime('now', ?))");
-  ins.run(ids[1], 'stock', 'Coconut coal', null, 1, 'Only half a box left for tonight.', '-2 hours');
-  ins.run(ids[3], 'cash', 'Cash register', 18, 0, 'Bar register $18 short at closing. Counted twice.', '-20 hours');
   const owner = db.prepare("SELECT id FROM users WHERE role = 'owner'").get().id;
+  const ins = db.prepare(`INSERT INTO shortages (user_id, category, item, level, quantity, cost, expense_id, notes, status, resolved_by, resolution_note, created_at)
+                          VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, datetime('now', ?))`);
   const notify = db.prepare('INSERT INTO notifications (user_id, title, body, link) VALUES (?, ?, ?, ?)');
-  notify.run(owner, 'Cash short $18.00 (reported by Jake Turner)', 'Type: Cash short (register)\nAmount short: $18.00\nDetails: Bar register $18 short at closing. Counted twice.', '#shortages');
-  notify.run(owner, 'URGENT — Running out: Coconut coal (reported by Omar Saleh)', 'Type: Supplies low / out\nWhat: Coconut coal\nDetails: Only half a box left for tonight.', '#shortages');
+  ins.run(ids[1], 'Hookah flavor', 'Blue Mist', 'out', null, null, null, 'Two tables asked for it tonight.', 'open', null, null, '-1 hours');
+  notify.run(owner, 'OUT OF STOCK: Blue Mist (reported by Omar Saleh)', 'What: Blue Mist (Hookah flavor)\nStatus: Out of stock\nDetails: Two tables asked for it tonight.\nReported by: Omar Saleh (Hookah master)', '#shortages');
+  ins.run(ids[3], 'Drinks', 'Red Bull', 'low', '4 cans left', null, null, null, 'open', null, null, '-5 hours');
+  notify.run(owner, 'Running low: Red Bull (reported by Jake Turner)', 'What: Red Bull (Drinks)\nStatus: Running low\nQuantity: 4 cans left\nReported by: Jake Turner (Bartender)', '#shortages');
+  const exp = db.prepare("INSERT INTO expenses (user_id, spent_on, category, amount, description) VALUES (?, date('now', 'localtime'), 'Food & Ingredients', 9.5, 'Bought Ice (2 bags) — shortage report: Ran out at 10pm, got it from the corner store')").run(ids[2]);
+  ins.run(ids[2], 'Ice', 'Ice', 'bought', '2 bags', 9.5, Number(exp.lastInsertRowid), 'Ran out at 10pm, got it from the corner store', 'resolved', ids[2], 'Bought by Maria Lopez', '-3 hours');
+  notify.run(owner, 'Maria Lopez bought Ice (2 bags) — $9.50 to pay back', 'What: Ice (Ice)\nStatus: Bought it myself\nQuantity: 2 bags\nPaid: $9.50 — waiting for your approval under "Approve spendings"\nReported by: Maria Lopez (Waiter)', '#approvals');
 }
 
 if (!db.prepare('SELECT COUNT(*) n FROM licenses').get().n) {

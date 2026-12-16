@@ -173,42 +173,59 @@ test('staff portal end to end', async (t) => {
     assert.equal(r.body.unknown_key, undefined);
   });
 
-  await t.test('shortages: staff report, owner is notified and resolves', async () => {
+  await t.test('shortages: staff report supplies, owner is notified; purchases become paybacks', async () => {
     const add = await owner.post('/staff', { name: 'Rita Runner', email: 'rita@test.com', password: 'rita-pass-1' });
     assert.ok(add.body.permissions.includes('report_shortages'), 'new staff can report shortages by default');
     const rita = client();
     await rita.login('rita@test.com', 'rita-pass-1');
     sentMail.length = 0;
 
-    assert.equal((await rita.post('/shortages', { kind: 'cash' })).status, 400, 'cash needs an amount');
-    assert.equal((await rita.post('/shortages', { kind: 'stock' })).status, 400, 'stock needs an item');
-    const cash = await rita.post('/shortages', { kind: 'cash', amount: 25, notes: 'Short at closing', urgent: true });
-    assert.equal(cash.status, 201);
-    const coal = await rita.post('/shortages', { kind: 'stock', item: 'Coconut coal' });
-    assert.equal(coal.status, 201);
+    assert.equal((await rita.post('/shortages', { category: 'Ice', level: 'out' })).status, 400, 'item is required');
+    assert.equal((await rita.post('/shortages', { category: 'Ice', item: 'Ice', level: 'bought' })).status, 400, 'purchase needs a cost');
 
-    const n = await owner.get('/notifications');
-    const titles = n.body.items.map((i) => i.title);
-    assert.ok(titles.includes('URGENT — Cash short $25.00 (reported by Rita Runner)'), titles.join(' | '));
-    assert.ok(titles.includes('Running out: Coconut coal (reported by Rita Runner)'));
-    assert.equal(sentMail.length, 2);
-    assert.match(sentMail[0].subject, /Cash short \$25\.00/);
+    const flavor = await rita.post('/shortages', { category: 'Hookah flavor', item: 'Blue Mist', level: 'out' });
+    assert.equal(flavor.status, 201);
+    assert.equal(flavor.body.status, 'open');
+    const low = await rita.post('/shortages', { category: 'Drinks', item: 'Red Bull', level: 'low', quantity: '3 cans left' });
+    assert.equal(low.status, 201);
+    const ice = await rita.post('/shortages', { category: 'Ice', item: 'Ice', level: 'bought', quantity: '2 bags', cost: 9.5 });
+    assert.equal(ice.status, 201);
+    assert.equal(ice.body.status, 'resolved', 'buying it fixes the shortage');
+    assert.ok(ice.body.expense_id, 'purchase is linked to a spending');
+
+    // Owner is told about all three, in the portal and by email.
+    const titles = (await owner.get('/notifications')).body.items.map((i) => i.title);
+    assert.ok(titles.includes('OUT OF STOCK: Blue Mist (reported by Rita Runner)'), titles.join(' | '));
+    assert.ok(titles.includes('Running low: Red Bull (reported by Rita Runner)'));
+    assert.ok(titles.includes('Rita Runner bought Ice (2 bags) — $9.50 to pay back'));
+    assert.equal(sentMail.length, 3);
+
+    // The purchase waits for approval as a spending, so Rita can be paid back.
+    const pending = (await owner.get('/expenses?user_id=all&status=pending')).body.find((e) => e.id === ice.body.expense_id);
+    assert.equal(pending.amount, 9.5);
+    assert.equal(pending.category, 'Food & Ingredients');
+    assert.match(pending.description, /Bought Ice \(2 bags\)/);
+    await owner.post(`/expenses/${pending.id}/review`, { status: 'approved' });
+    const mine = (await rita.get('/shortages?status=all')).body;
+    assert.equal(mine.find((x) => x.id === ice.body.id).payback_status, 'approved');
+    assert.equal((await rita.del(`/shortages/${ice.body.id}`)).status, 400, 'cannot delete once paid back');
 
     // Staff see only their own; they cannot list everyone's or resolve.
     assert.equal((await rita.get('/shortages?user_id=all')).status, 400);
-    assert.equal((await rita.post(`/shortages/${cash.body.id}/resolve`, { status: 'resolved' })).status, 403);
+    assert.equal((await rita.post(`/shortages/${flavor.body.id}/resolve`, {})).status, 403);
 
     const dash = await owner.get('/dashboard');
-    assert.equal(dash.body.shortages_open.length, 2);
-    assert.equal(dash.body.shortages_open[0].urgent, 1, 'urgent first');
+    assert.deepEqual(dash.body.shortages_open.map((x) => x.item), ['Blue Mist', 'Red Bull'], 'out of stock first; purchases not listed');
 
-    const res = await owner.post(`/shortages/${coal.body.id}/resolve`, { status: 'resolved', note: 'Ordered 4 boxes' });
+    const res = await owner.post(`/shortages/${flavor.body.id}/resolve`, { status: 'resolved', note: 'Ordered 2 boxes' });
     assert.equal(res.body.status, 'resolved');
-    const rn = await rita.get('/notifications');
-    assert.match(rn.body.items[0].title, /handled: Coconut coal/);
-    assert.match(rn.body.items[0].body, /Ordered 4 boxes/);
-    assert.equal((await rita.del(`/shortages/${coal.body.id}`)).status, 400, 'cannot delete a handled report');
-    assert.equal((await owner.get('/shortages?user_id=all&status=open')).body.length, 1);
+    const rn = (await rita.get('/notifications')).body.items;
+    assert.ok(rn.some((n) => /handled: Blue Mist/.test(n.title) && /Ordered 2 boxes/.test(n.body)));
+
+    // Deleting an unreviewed purchase removes its spending too.
+    const cups = await rita.post('/shortages', { category: 'Supplies (cups, foil, hoses…)', item: 'Cups', level: 'bought', cost: 6 });
+    assert.equal((await rita.del(`/shortages/${cups.body.id}`)).status, 200);
+    assert.ok(!(await rita.get('/expenses')).body.some((e) => e.id === cups.body.expense_id));
   });
 
   await t.test('non-JSON writes are refused', async () => {

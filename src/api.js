@@ -12,10 +12,12 @@ const { DEFAULT_SITE } = require('./db');
 const SHIFTS = ['morning', 'afternoon', 'evening', 'late night', 'double'];
 const EXPENSE_CATEGORIES = ['Supplies', 'Hookah / Coals', 'Food & Ingredients', 'Cleaning', 'Transport', 'Repairs', 'Other'];
 const EXPENSE_STATUSES = ['pending', 'approved', 'rejected'];
-const SHORTAGE_KINDS = {
-  cash: 'Cash short (register)',
-  stock: 'Supplies low / out',
-  other: 'Other shortage',
+const SHORTAGE_CATEGORIES = ['Hookah flavor', 'Coal', 'Ice', 'Drinks', 'Food & ingredients', 'Supplies (cups, foil, hoses…)', 'Other'];
+const SHORTAGE_LEVELS = { low: 'Running low', out: 'Out of stock', bought: 'I bought it myself' };
+// Which spending category a staff purchase goes under.
+const SHORTAGE_EXPENSE_CATEGORY = {
+  'Hookah flavor': 'Hookah / Coals', Coal: 'Hookah / Coals', Ice: 'Food & Ingredients', Drinks: 'Food & Ingredients',
+  'Food & ingredients': 'Food & Ingredients', 'Supplies (cups, foil, hoses…)': 'Supplies', Other: 'Other',
 };
 
 function createApi(db, config) {
@@ -73,7 +75,7 @@ function createApi(db, config) {
   r.get('/meta', h(() => ({
     permissions: PERMISSIONS, shifts: SHIFTS, expense_categories: EXPENSE_CATEGORIES,
     reminder_days: config.reminderDays, default_staff_permissions: DEFAULT_STAFF_PERMISSIONS,
-    shortage_kinds: SHORTAGE_KINDS,
+    shortage_categories: SHORTAGE_CATEGORIES, shortage_levels: SHORTAGE_LEVELS,
   })));
 
   /* --------------------------------------------------------------- auth */
@@ -287,7 +289,7 @@ function createApi(db, config) {
 
     const shortagesOpen = db.prepare(
       `SELECT s.*, u.name AS user_name FROM shortages s JOIN users u ON u.id = s.user_id
-        WHERE s.status = 'open' ORDER BY s.urgent DESC, s.id DESC LIMIT 20`
+        WHERE s.status = 'open' ORDER BY (s.level = 'out') DESC, s.id DESC LIMIT 20`
     ).all();
 
     return { from, to, tips, expenses, by_staff: byStaff, daily, licenses_attention: licenses, shortages_open: shortagesOpen };
@@ -432,9 +434,9 @@ function createApi(db, config) {
 
   const money2 = (n) => '$' + Number(n).toFixed(2);
   function shortageTitle(s, who) {
-    const what = s.kind === 'cash' ? `Cash short ${money2(s.amount)}`
-      : s.kind === 'stock' ? `Running out: ${s.item}` : `Shortage: ${s.item}`;
-    return `${s.urgent ? 'URGENT — ' : ''}${what} (reported by ${who})`;
+    if (s.level === 'bought') return `${who} bought ${s.item}${s.quantity ? ' (' + s.quantity + ')' : ''} — ${money2(s.cost)} to pay back`;
+    if (s.level === 'out') return `OUT OF STOCK: ${s.item} (reported by ${who})`;
+    return `Running low: ${s.item} (reported by ${who})`;
   }
 
   r.get('/shortages', requireAuth, h((req) => {
@@ -450,36 +452,55 @@ function createApi(db, config) {
     if (userId) { where += ' AND s.user_id = ?'; args.push(userId); }
     if (status) { where += ' AND s.status = ?'; args.push(status); }
     return db.prepare(
-      `SELECT s.*, u.name AS user_name, rv.name AS resolved_by_name
-         FROM shortages s JOIN users u ON u.id = s.user_id LEFT JOIN users rv ON rv.id = s.resolved_by
-        WHERE ${where} ORDER BY (s.status = 'open') DESC, s.urgent DESC, s.id DESC LIMIT 200`
+      `SELECT s.*, u.name AS user_name, rv.name AS resolved_by_name, e.status AS payback_status
+         FROM shortages s JOIN users u ON u.id = s.user_id
+         LEFT JOIN users rv ON rv.id = s.resolved_by
+         LEFT JOIN expenses e ON e.id = s.expense_id
+        WHERE ${where} ORDER BY (s.status = 'open') DESC, (s.level = 'out') DESC, s.id DESC LIMIT 200`
     ).all(...args);
   }));
 
   r.post('/shortages', requirePermission('report_shortages'), h((req, res) => {
     const b = req.body || {};
-    const kind = v.oneOf(b.kind, 'Type', Object.keys(SHORTAGE_KINDS));
-    let amount = null;
-    let item = v.text(b.item, 'What is short', { optional: true, max: 120 });
-    if (kind === 'cash') {
-      amount = v.money(b.amount, 'Amount short');
-      if (!amount) throw new v.ValidationError('Enter how much cash is short.');
-      item = item || 'Cash register';
-    } else if (!item) {
-      throw new v.ValidationError(kind === 'stock' ? 'Say what is running low (e.g. coconut coal).' : 'Say what is short.');
-    }
     const s = {
-      kind, item, amount, urgent: b.urgent ? 1 : 0,
+      category: v.oneOf(b.category, 'Category', SHORTAGE_CATEGORIES),
+      item: v.text(b.item, 'What is short (e.g. Blue Mist, ice, Red Bull)', { max: 120 }),
+      level: v.oneOf(b.level, 'Status', Object.keys(SHORTAGE_LEVELS)),
+      quantity: v.text(b.quantity, 'Quantity', { optional: true, max: 60 }),
       notes: v.text(b.notes, 'Details', { optional: true, max: 1000 }),
+      cost: null, expense_id: null,
     };
-    const info = db.prepare('INSERT INTO shortages (user_id, kind, item, amount, urgent, notes) VALUES (?, ?, ?, ?, ?, ?)')
-      .run(req.user.id, s.kind, s.item, s.amount, s.urgent, s.notes);
+    const bought = s.level === 'bought';
+    if (bought) {
+      s.cost = v.money(b.cost, 'How much you paid');
+      if (!s.cost) throw new v.ValidationError('Enter how much you paid, so the owner can pay you back.');
+    }
+
+    db.exec('BEGIN');
+    try {
+      if (bought) {
+        // The purchase becomes a spending waiting for approval, so the owner can pay it back.
+        const exp = db.prepare("INSERT INTO expenses (user_id, spent_on, category, amount, description) VALUES (?, ?, ?, ?, ?)")
+          .run(req.user.id, todayLocal(), SHORTAGE_EXPENSE_CATEGORY[s.category], s.cost,
+            `Bought ${s.item}${s.quantity ? ' (' + s.quantity + ')' : ''} — shortage report${s.notes ? ': ' + s.notes : ''}`.slice(0, 500));
+        s.expense_id = Number(exp.lastInsertRowid);
+      }
+      var info = db.prepare(
+        `INSERT INTO shortages (user_id, category, item, level, quantity, cost, expense_id, notes, status, resolved_by, resolved_at, resolution_note)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
+      ).run(req.user.id, s.category, s.item, s.level, s.quantity, s.cost, s.expense_id, s.notes,
+        bought ? 'resolved' : 'open', bought ? req.user.id : null, bought ? new Date().toISOString() : null,
+        bought ? `Bought by ${req.user.name}` : null);
+      db.exec('COMMIT');
+    } catch (err) { db.exec('ROLLBACK'); throw err; }
 
     // Tell the owner (and anyone allowed to handle shortages) right away.
     const title = shortageTitle(s, req.user.name);
     const body = [
-      `Type: ${SHORTAGE_KINDS[kind]}`,
-      kind === 'cash' ? `Amount short: ${money2(amount)}` : `What: ${item}`,
+      `What: ${s.item} (${s.category})`,
+      `Status: ${SHORTAGE_LEVELS[s.level].replace('I bought', 'Bought')}`,
+      s.quantity ? `Quantity: ${s.quantity}` : null,
+      bought ? `Paid: ${money2(s.cost)} — waiting for your approval under "Approve spendings"` : null,
       s.notes ? `Details: ${s.notes}` : null,
       `Reported by: ${req.user.name}${req.user.position ? ' (' + req.user.position + ')' : ''}`,
     ].filter(Boolean).join('\n');
@@ -488,7 +509,7 @@ function createApi(db, config) {
       `SELECT DISTINCT u.id FROM users u
          LEFT JOIN user_permissions p ON p.user_id = u.id AND p.permission = 'handle_shortages'
         WHERE u.active = 1 AND u.id != ? AND (u.role = 'owner' OR p.user_id IS NOT NULL)`
-    ).all(req.user.id)) notify.run(u.id, title, body, '#shortages');
+    ).all(req.user.id)) notify.run(u.id, title, body, bought ? '#approvals' : '#shortages');
     config.emailOwner?.(title, body);
 
     res.status(201);
@@ -505,7 +526,7 @@ function createApi(db, config) {
         .run(status, req.user.id, new Date().toISOString(), note, row.id);
       if (row.user_id !== req.user.id) {
         db.prepare('INSERT INTO notifications (user_id, title, body, link) VALUES (?, ?, ?, ?)').run(
-          row.user_id, `Your shortage report was handled: ${row.kind === 'cash' ? 'cash short ' + money2(row.amount) : row.item}`,
+          row.user_id, `Your shortage report was handled: ${row.item}`,
           note ? `${req.user.name}: ${note}` : `Marked as resolved by ${req.user.name}.`, '#shortages');
       }
     } else {
@@ -517,10 +538,15 @@ function createApi(db, config) {
   r.delete('/shortages/:id', requireAuth, h((req, res) => {
     const found = ownedOrOwner('shortages', req);
     if (found.error) return res.status(found.status).json({ error: found.error });
-    if (found.row.status !== 'open' && req.user.role !== 'owner') {
+    const s = found.row;
+    const payback = s.expense_id ? db.prepare('SELECT status FROM expenses WHERE id = ?').get(s.expense_id) : null;
+    const editable = s.level === 'bought' ? !payback || payback.status === 'pending' : s.status === 'open';
+    if (!editable && req.user.role !== 'owner') {
       return res.status(400).json({ error: 'This report was already handled and can no longer be deleted.' });
     }
-    db.prepare('DELETE FROM shortages WHERE id = ?').run(found.row.id);
+    // A purchase nobody has reviewed yet goes away with its report.
+    if (payback?.status === 'pending') db.prepare('DELETE FROM expenses WHERE id = ?').run(s.expense_id);
+    db.prepare('DELETE FROM shortages WHERE id = ?').run(s.id);
     return { ok: true };
   }));
 

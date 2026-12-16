@@ -58,14 +58,18 @@ CREATE TABLE IF NOT EXISTS expenses (
 );
 CREATE INDEX IF NOT EXISTS expenses_by_date ON expenses(spent_on);
 
--- Shortages reported by staff: cash missing from the register, supplies running out, etc.
+-- Shortages of things the lounge uses (hookah flavors, ice, drinks…), reported by staff.
+-- level: 'low' = running low, 'out' = out of stock, 'bought' = the staff member bought it
+-- themselves; then cost is what they paid and expense_id is the spending created for payback.
 CREATE TABLE IF NOT EXISTS shortages (
   id              INTEGER PRIMARY KEY AUTOINCREMENT,
   user_id         INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
-  kind            TEXT NOT NULL CHECK (kind IN ('cash','stock','other')),
-  item            TEXT,
-  amount          REAL,
-  urgent          INTEGER NOT NULL DEFAULT 0,
+  category        TEXT NOT NULL,
+  item            TEXT NOT NULL,
+  level           TEXT NOT NULL CHECK (level IN ('low','out','bought')),
+  quantity        TEXT,
+  cost            REAL,
+  expense_id      INTEGER REFERENCES expenses(id) ON DELETE SET NULL,
   notes           TEXT,
   status          TEXT NOT NULL DEFAULT 'open' CHECK (status IN ('open','resolved')),
   resolved_by     INTEGER REFERENCES users(id) ON DELETE SET NULL,
@@ -127,6 +131,9 @@ function openDatabase(file) {
   if (file !== ':memory:') fs.mkdirSync(path.dirname(file), { recursive: true });
   const db = new DatabaseSync(file);
   db.exec('PRAGMA foreign_keys = ON; PRAGMA journal_mode = WAL;');
+  // An early test version stored cash shortages in a differently shaped table; replace it.
+  const cols = db.prepare("SELECT name FROM pragma_table_info('shortages')").all().map((c) => c.name);
+  if (cols.length && !cols.includes('level')) db.exec('DROP TABLE shortages');
   db.exec(SCHEMA);
   return db;
 }

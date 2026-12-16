@@ -60,6 +60,7 @@ function formData(form) {
   const out = {};
   for (const elx of form.elements) {
     if (!elx.name) continue;
+    if (elx.type === 'radio') { if (elx.checked) out[elx.name] = elx.value; continue; }
     if (elx.type === 'checkbox') {
       if (elx.dataset.group) { (out[elx.dataset.group] ||= []); if (elx.checked) out[elx.dataset.group].push(elx.value); }
       else out[elx.name] = elx.checked;
@@ -236,10 +237,10 @@ async function renderDashboard(view) {
 
   const kpi = (label, value, sub) => el('div', { class: 'kpi' }, el('span', { class: 'kpi-label' }, label), el('span', { class: 'kpi-value' }, value), sub ? el('span', { class: 'kpi-sub' }, sub) : null);
 
-  const shortageAlerts = (d.shortages_open || []).map((s) => el('div', { class: 'alert ' + (s.urgent ? 'critical' : 'warning') },
-    el('span', { 'aria-hidden': 'true' }, s.urgent ? '🚨' : '⚠️'), ' ',
-    el('strong', {}, s.urgent ? 'Urgent shortage: ' : 'Shortage: '),
-    `${shortageWhat(s)} — reported by ${s.user_name}, ${when(s.created_at)} `,
+  const shortageAlerts = (d.shortages_open || []).map((s) => el('div', { class: 'alert ' + (s.level === 'out' ? 'critical' : 'warning') },
+    el('span', { 'aria-hidden': 'true' }, s.level === 'out' ? '⛔' : '⚠️'), ' ',
+    el('strong', {}, s.level === 'out' ? 'Out of stock: ' : 'Running low: '),
+    `${s.item}${s.quantity ? ' (' + s.quantity + ')' : ''} — reported by ${s.user_name}, ${when(s.created_at)} `,
     can('handle_shortages') ? el('a', { href: '#shortages' }, 'Open shortages') : null));
 
   const alerts = d.licenses_attention.map((l) => el('div', { class: 'alert ' + (l.status === 'expired' ? 'critical' : 'warning') },
@@ -452,21 +453,39 @@ function expenseForm(r) {
 /* --------------------------------------------------------------- shortages */
 
 const when = (sqlTime) => new Date(sqlTime.replace(' ', 'T') + (sqlTime.endsWith('Z') ? '' : 'Z')).toLocaleString(undefined, { weekday: 'short', month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' });
-const shortageWhat = (s) => s.kind === 'cash' ? `Cash short ${money(s.amount)}` : s.kind === 'stock' ? `Running low: ${s.item}` : s.item;
+const shortageWhat = (s) => s.level === 'bought' ? `Bought ${s.item}` : s.level === 'out' ? `Out of stock: ${s.item}` : `Running low: ${s.item}`;
 const shortagesState = { status: 'open' };
+const levelPill = (s) => s.level === 'out' ? el('span', { class: 'pill rejected' }, '⛔ out of stock')
+  : s.level === 'low' ? el('span', { class: 'pill pending' }, '▼ running low')
+  : el('span', { class: 'pill owner' }, '🛒 bought by staff');
+const paybackPill = (st) => !st ? null : el('span', { class: 'pill ' + st }, st === 'pending' ? 'payback waiting for approval' : st === 'approved' ? '✔ payback approved' : '✖ payback rejected');
+
+/** Item names to suggest for each category, from the website menu plus common supplies. */
+function shortageSuggestions(site) {
+  const fromMenu = (key) => String(site[key] || '').split('\n').map((l) => l.split(/\s+[—–-]\s+/)[0].trim()).filter(Boolean);
+  return {
+    'Hookah flavor': fromMenu('menu_hookah'),
+    Coal: ['Coconut coal', 'Quick-light coal'],
+    Ice: ['Ice', 'Crushed ice'],
+    Drinks: [...fromMenu('menu_drinks'), 'Water bottles', 'Red Bull', 'Soda cans', 'Milk', 'Juice'],
+    'Food & ingredients': [...fromMenu('menu_food'), 'Mint', 'Lemons', 'Bread / pita'],
+    'Supplies (cups, foil, hoses…)': ['Foil', 'Hoses', 'Mouth tips', 'Cups', 'Straws', 'Napkins', 'Bowls', 'Cleaning supplies'],
+    Other: [],
+  };
+}
 
 async function renderShortages(view) {
   const all = can('handle_shortages');
   const st = shortagesState;
-  const rows = await api(`/shortages?status=${st.status}${all ? '&user_id=all' : ''}`);
+  const [rows, site] = await Promise.all([api(`/shortages?status=${st.status}${all ? '&user_id=all' : ''}`), api('/site')]);
 
   const resolve = (s) => {
     const form = el('form', { class: 'form' },
       el('p', { class: 'muted' }, `${shortageWhat(s)} — reported by ${s.user_name}`),
-      field('What was done? (optional)', input({ name: 'note', maxlength: 500, placeholder: s.kind === 'stock' ? 'e.g. Ordered 4 boxes, arriving Friday' : 'e.g. Counted again, found in the safe' }),
+      field('What was done? (optional)', input({ name: 'note', maxlength: 500, placeholder: 'e.g. Ordered 2 boxes, arriving Friday' }),
         'The person who reported it will see this.'),
       el('p', { class: 'form-error', role: 'alert' }),
-      el('button', { class: 'btn', type: 'submit' }, 'Mark as resolved'));
+      el('button', { class: 'btn', type: 'submit' }, 'Mark as restocked / resolved'));
     modal('Resolve shortage', submitter(form, async (data) => {
       await api(`/shortages/${s.id}/resolve`, { method: 'POST', body: { status: 'resolved', note: data.note } });
       document.querySelector('.modal-wrap')?.remove();
@@ -476,54 +495,64 @@ async function renderShortages(view) {
   };
   const reopen = async (s) => { try { await api(`/shortages/${s.id}/resolve`, { method: 'POST', body: { status: 'open' } }); toast('Reopened.'); rerender(); } catch (e) { toast(e.message, 'error'); } };
 
-  const tabs = el('div', { class: 'tabs' }, [['open', 'Open'], ['resolved', 'Resolved'], ['all', 'All']].map(([v, l]) =>
+  const tabs = el('div', { class: 'tabs' }, [['open', 'Still short'], ['resolved', 'Restocked / bought'], ['all', 'All']].map(([v, l]) =>
     el('button', { class: 'chip' + (st.status === v ? ' active' : ''), onclick: () => { st.status = v; rerender(); } }, l)));
 
-  const list = rows.length ? el('div', { class: 'shortage-list' }, rows.map((s) => el('article', { class: 'shortage ' + (s.status === 'open' ? (s.urgent ? 'urgent' : 'open') : 'done') },
+  const canDelete = (s) => isOwner() || (s.user_id === S.me.id && (s.level === 'bought' ? s.payback_status === 'pending' : s.status === 'open'));
+  const list = rows.length ? el('div', { class: 'shortage-list' }, rows.map((s) => el('article', { class: 'shortage ' + (s.status === 'open' ? s.level : 'done') },
     el('div', { class: 'shortage-main' },
-      el('div', { class: 'shortage-title' },
-        el('strong', {}, shortageWhat(s)),
-        s.urgent && s.status === 'open' ? el('span', { class: 'pill rejected' }, '🚨 urgent') : null,
-        el('span', { class: 'pill ' + (s.status === 'open' ? 'pending' : 'approved') }, s.status === 'open' ? '● open' : '✔ resolved')),
-      el('span', { class: 'muted small' }, `${S.meta.shortage_kinds[s.kind]} · ${all ? s.user_name + ' · ' : ''}${when(s.created_at)}`),
+      el('div', { class: 'shortage-title' }, el('strong', {}, s.item), levelPill(s),
+        s.level === 'bought' ? el('span', { class: 'strong' }, ' ' + money(s.cost)) : null,
+        s.level === 'bought' ? paybackPill(s.payback_status) : null),
+      el('span', { class: 'muted small' }, [s.category, s.quantity, all ? s.user_name : null, when(s.created_at)].filter(Boolean).join(' · ')),
       s.notes ? el('p', { class: 'shortage-notes' }, s.notes) : null,
-      s.status === 'resolved' ? el('p', { class: 'muted small' }, `Resolved by ${s.resolved_by_name || '—'} · ${when(s.resolved_at)}${s.resolution_note ? ' — ' + s.resolution_note : ''}`) : null),
+      s.status === 'resolved' && s.level !== 'bought'
+        ? el('p', { class: 'muted small' }, `✔ Resolved by ${s.resolved_by_name || '—'} · ${when(s.resolved_at)}${s.resolution_note ? ' — ' + s.resolution_note : ''}`) : null),
     el('div', { class: 'row-actions' },
-      all && s.status === 'open' ? el('button', { class: 'btn btn-small', onclick: () => resolve(s) }, 'Resolve') : null,
-      all && s.status === 'resolved' ? el('button', { class: 'link', onclick: () => reopen(s) }, 'Reopen') : null,
-      (s.user_id === S.me.id && s.status === 'open') || isOwner() ? el('button', { class: 'link danger', onclick: () => removeEntry('shortages', s.id) }, 'Delete') : null))))
-    : empty(st.status === 'open' ? 'No open shortages. 👍' : 'Nothing here.');
+      all && s.status === 'open' ? el('button', { class: 'btn btn-small', onclick: () => resolve(s) }, 'Restocked') : null,
+      can('approve_expenses') && s.level === 'bought' && s.payback_status === 'pending' ? el('a', { class: 'btn btn-small', href: '#approvals' }, 'Approve payback') : null,
+      all && s.status === 'resolved' && s.level !== 'bought' ? el('button', { class: 'link', onclick: () => reopen(s) }, 'Reopen') : null,
+      canDelete(s) ? el('button', { class: 'link danger', onclick: () => removeEntry('shortages', s.id) }, 'Delete') : null))))
+    : empty(st.status === 'open' ? 'Nothing is short right now. 👍' : 'Nothing here.');
 
   fill(view,
     el('h1', {}, 'Shortages'),
     can('report_shortages') ? card('Report a shortage',
-      el('p', { class: 'muted small' }, 'Cash missing from the register, or supplies running low or out? Report it here and the owner is notified right away.'),
-      shortageForm()) : null,
+      el('p', { class: 'muted small' }, 'Running low or out of a hookah flavor, ice, drinks or supplies? Or you bought something yourself? Report it here — the owner is notified right away.'),
+      shortageForm(shortageSuggestions(site))) : null,
     card(all ? 'All reports' : 'My reports', tabs, list));
 }
 
-function shortageForm() {
-  const kinds = S.meta.shortage_kinds;
-  const kindSel = el('select', { name: 'kind' }, Object.entries(kinds).map(([k, l]) => el('option', { value: k }, l)));
-  const amount = field('Amount short ($)', input({ type: 'number', name: 'amount', min: '0.01', step: '0.01', inputmode: 'decimal', placeholder: '0.00' }));
-  const item = field('What is short?', input({ name: 'item', maxlength: 120, list: 'shortage-items', placeholder: 'e.g. Coconut coal' }));
-  const sync = () => {
-    const cash = kindSel.value === 'cash';
-    amount.hidden = !cash;
-    item.hidden = cash;
-  };
-  kindSel.addEventListener('change', sync);
+function shortageForm(suggest) {
+  const cats = S.meta.shortage_categories;
+  const catSel = el('select', { name: 'category' }, cats.map((c) => el('option', { value: c }, c)));
+  const list = el('datalist', { id: 'shortage-items' });
+  const fillList = () => list.replaceChildren(...(suggest[catSel.value] || []).map((n) => el('option', { value: n })));
+  catSel.addEventListener('change', fillList);
+  fillList();
+
+  const levels = el('div', { class: 'level-choice span-all', role: 'radiogroup', 'aria-label': 'Status' },
+    Object.entries(S.meta.shortage_levels).map(([k, label], i) => el('label', { class: 'level-opt level-' + k },
+      input({ type: 'radio', name: 'level', value: k, checked: i === 0 }), el('span', {}, label))));
+  const cost = field('How much did you pay? ($)', input({ type: 'number', name: 'cost', min: '0.01', step: '0.01', inputmode: 'decimal', placeholder: '0.00' }),
+    'This goes to the owner as a spending to pay you back.');
+  const sync = () => { cost.hidden = levels.querySelector('input:checked')?.value !== 'bought'; };
+  levels.addEventListener('change', sync);
+
   const form = el('form', { class: 'form grid-form' },
-    field('Type', kindSel), amount, item,
-    el('datalist', { id: 'shortage-items' }, ['Coconut coal', 'Hookah tobacco (shisha)', 'Hoses', 'Foil', 'Mint', 'Lemons', 'Ice', 'Cups', 'Napkins', 'Cleaning supplies'].map((n) => el('option', { value: n }))),
-    el('label', { class: 'span-all' }, 'Details (optional)', el('textarea', { name: 'notes', rows: 2, maxlength: 1000, placeholder: 'e.g. Register was $25 short at closing; counted twice.' })),
-    el('label', { class: 'check span-all' }, input({ type: 'checkbox', name: 'urgent' }), 'Urgent — needs attention now'),
+    field('Category', catSel),
+    field('What is short?', input({ name: 'item', required: true, maxlength: 120, list: 'shortage-items', placeholder: 'e.g. Blue Mist' })),
+    list,
+    levels,
+    field('Quantity (optional)', input({ name: 'quantity', maxlength: 60, placeholder: 'e.g. 1 box left' })),
+    cost,
+    el('label', { class: 'span-all' }, 'Details (optional)', el('textarea', { name: 'notes', rows: 2, maxlength: 1000, placeholder: 'e.g. Bought at the corner store because we ran out at 10pm' })),
     el('p', { class: 'form-error span-all', role: 'alert' }),
-    el('div', { class: 'span-all' }, el('button', { class: 'btn', type: 'submit' }, 'Report shortage')));
+    el('div', { class: 'span-all' }, el('button', { class: 'btn', type: 'submit' }, 'Send report')));
   sync();
   return submitter(form, async (data) => {
     await api('/shortages', { method: 'POST', body: data });
-    toast('Reported. The owner has been notified.');
+    toast(data.level === 'bought' ? 'Reported. The owner will see what you paid and can pay you back.' : 'Reported. The owner has been notified.');
     rerender();
   });
 }

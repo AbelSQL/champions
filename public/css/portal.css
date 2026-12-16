@@ -184,11 +184,17 @@ td:first-child { white-space: nowrap; }
 /* Shortages */
 .shortage-list { display: flex; flex-direction: column; gap: .6rem; }
 .shortage { display: flex; justify-content: space-between; gap: 1rem; flex-wrap: wrap; padding: .8rem 1rem; border: 1px solid var(--line); border-radius: 10px; background: #fff; }
-.shortage.open { box-shadow: inset 3px 0 0 var(--warning); }
-.shortage.urgent { box-shadow: inset 3px 0 0 var(--critical); background: #fffafa; }
+.shortage.low { box-shadow: inset 3px 0 0 var(--warning); }
+.shortage.out { box-shadow: inset 3px 0 0 var(--critical); background: #fffafa; }
 .shortage.done { opacity: .8; }
 .shortage-main { display: flex; flex-direction: column; gap: .15rem; min-width: 0; flex: 1; }
 .shortage-title { display: flex; align-items: center; gap: .2rem; flex-wrap: wrap; }
 .shortage-notes { margin: .3rem 0 0; }
 .shortage .row-actions { align-self: center; }
 [hidden] { display: none !important; }
+
+.level-choice { display: flex; flex-wrap: wrap; gap: .5rem; margin-bottom: .9rem; }
+.form .level-opt, .level-opt { flex: 1 1 160px; flex-direction: row; align-items: center; gap: .5rem; margin: 0; padding: .7rem .9rem; border: 1px solid #d6cfc3; border-radius: 10px; cursor: pointer; color: var(--text); font-size: .95rem; }
+.level-opt input { accent-color: var(--gold-ink); width: 1.1rem; height: 1.1rem; }
+.level-opt:has(input:checked) { border-color: var(--gold-ink); background: #fbf3e2; font-weight: 600; }
+.level-opt.level-out:has(input:checked) { border-color: var(--critical); background: #fdecec; }
