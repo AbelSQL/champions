@@ -26,7 +26,7 @@ async function api(path, { method = 'GET', body } = {}) {
     headers: body ? { 'Content-Type': 'application/json' } : {},
     body: body ? JSON.stringify(body) : undefined,
   });
-  if (res.status === 401) { location.replace('/login'); throw new Error('Signed out'); }
+  if (res.status === 401) { location.replace('login.html'); throw new Error('Signed out'); }
   const data = await res.json().catch(() => ({}));
   if (!res.ok) throw new Error(data.error || 'Request failed');
   return data;
@@ -144,7 +144,7 @@ async function boot() {
   } catch { return; }
   api('/site').then((s) => { if (s.business_name) { document.getElementById('biz').textContent = s.business_name; document.title = `${s.business_name} · Staff portal`; } }).catch(() => {});
   document.getElementById('who').textContent = `${S.me.name}${isOwner() ? ' (Owner)' : S.me.position ? ' · ' + S.me.position : ''}`;
-  document.getElementById('logout').onclick = async () => { await api('/auth/logout', { method: 'POST' }); location.replace('/login'); };
+  document.getElementById('logout').onclick = async () => { await api('/auth/logout', { method: 'POST' }); location.replace('login.html'); };
   document.getElementById('menu-toggle').onclick = () => document.body.classList.toggle('nav-open');
   setupBell();
   buildSidebar();
@@ -616,7 +616,7 @@ async function renderWebsite(view) {
     t('menu_drinks', 'Drinks menu', 6, 'One item per line.'),
     el('p', { class: 'form-error span-all', role: 'alert' }),
     el('div', { class: 'span-all' }, el('button', { class: 'btn', type: 'submit' }, 'Publish changes'), ' ',
-      el('a', { class: 'btn btn-ghost', href: '/', target: '_blank', rel: 'noopener' }, 'View website ↗')));
+      el('a', { class: 'btn btn-ghost', href: 'index.html', target: '_blank', rel: 'noopener' }, 'View website ↗')));
   fill(view, el('h1', {}, 'Website'), card('Text shown on the public website', submitter(form, async (data) => {
     await api('/site', { method: 'PUT', body: data });
     toast('Website updated.');

@@ -4,11 +4,11 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Staff sign in</title>
-  <link rel="stylesheet" href="/css/portal.css">
+  <link rel="stylesheet" href="css/portal.css">
 </head>
 <body class="login-page">
   <main class="login-card">
-    <a class="login-brand" href="/"><span class="brand-mark">◆</span> <span id="biz">Champions</span></a>
+    <a class="login-brand" href="index.html"><span class="brand-mark">◆</span> <span id="biz">Champions</span></a>
     <h1>Staff sign in</h1>
     <form id="login-form" novalidate>
       <label>Email <input type="email" name="email" autocomplete="username" required autofocus></label>
@@ -17,10 +17,10 @@
       <button class="btn btn-block" type="submit">Sign in</button>
     </form>
     <p class="muted small">Forgot your password? Ask the owner or a manager to reset it.</p>
-    <p class="small"><a href="/">← Back to website</a></p>
+    <p class="small"><a href="index.html">← Back to website</a></p>
   </main>
   <script>
-    fetch('/api/me').then((r) => { if (r.ok) location.replace('/portal'); });
+    fetch('/api/me').then((r) => { if (r.ok) location.replace('portal.html'); });
     fetch('/api/site').then((r) => r.json()).then((s) => { if (s.business_name) document.getElementById('biz').textContent = s.business_name; }).catch(() => {});
     document.getElementById('login-form').addEventListener('submit', async (e) => {
       e.preventDefault();
@@ -34,7 +34,7 @@
         });
         const data = await res.json();
         if (!res.ok) throw new Error(data.error || 'Could not sign in.');
-        location.replace('/portal');
+        location.replace('portal.html');
       } catch (ex) {
         err.textContent = ex.message;
       } finally {
