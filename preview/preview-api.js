@@ -403,11 +403,11 @@
   }
   const css = document.createElement('style');
   css.textContent = `.preview-bar{position:fixed;left:0;right:0;bottom:0;z-index:70;display:flex;gap:.8rem;align-items:center;justify-content:center;flex-wrap:wrap;
-    padding:.45rem 1rem;background:#2a2312;color:#f1ede4;border-top:1px solid #6b5420;font:13px/1.4 system-ui,sans-serif}
-    .preview-bar button{background:none;border:1px solid #d9a441;color:#d9a441;border-radius:999px;padding:.25rem .8rem;font:inherit;cursor:pointer;min-height:32px}
+    padding:.45rem 1rem;background:#fbf3e2;color:#1d1a16;border-top:1px solid #e8c77d;font:13px/1.4 system-ui,sans-serif}
+    .preview-bar button{background:none;border:1px solid #8a5d0f;color:#8a5d0f;border-radius:999px;padding:.25rem .8rem;font:inherit;cursor:pointer;min-height:32px}
     body{padding-bottom:3rem}.toast{bottom:3.6rem!important}
-    .demo-logins{display:flex;flex-wrap:wrap;gap:.4rem;margin:0 0 1.2rem;padding:.8rem;border:1px dashed #6b5420;border-radius:10px}
-    .demo-logins p{width:100%;margin:0 0 .2rem;color:#a7a1b0;font-size:.85rem}.demo-logins .chip{min-height:36px}`;
+    .demo-logins{display:flex;flex-wrap:wrap;gap:.4rem;margin:0 0 1.2rem;padding:.8rem;border:1px dashed #e0c180;background:#fdf9f0;border-radius:10px}
+    .demo-logins p{width:100%;margin:0 0 .2rem;color:#5f5850;font-size:.85rem}.demo-logins .chip{min-height:36px}`;
   document.head.append(css);
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', banner); else banner();
 
