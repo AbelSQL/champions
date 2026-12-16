@@ -1,0 +1,70 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Champions — Hookah Lounge &amp; Restaurant</title>
+  <meta name="description" content="Hookah lounge and restaurant. Premium hookah, great food and a relaxed atmosphere.">
+  <link rel="stylesheet" href="/css/site.css">
+</head>
+<body>
+  <header class="nav">
+    <a class="brand" href="#top"><span class="brand-mark">◆</span> <span data-site="business_name">Champions</span></a>
+    <nav>
+      <a href="#about">About</a>
+      <a href="#menu">Menu</a>
+      <a href="#visit">Visit</a>
+      <a class="btn btn-small" href="/login">Staff sign in</a>
+    </nav>
+  </header>
+
+  <main id="top">
+    <section class="hero">
+      <div class="smoke" aria-hidden="true"></div>
+      <div class="hero-inner">
+        <p class="eyebrow" data-site="tagline">Hookah Lounge &amp; Restaurant</p>
+        <h1 data-site="business_name">Champions</h1>
+        <p class="lead">Premium hookah. Great food. Good company.</p>
+        <div class="hero-actions">
+          <a class="btn" href="#menu">See the menu</a>
+          <a class="btn btn-ghost" id="call-btn" href="#visit">Call us</a>
+        </div>
+      </div>
+    </section>
+
+    <section id="about" class="section narrow">
+      <h2>About us</h2>
+      <p class="about" data-site="about"></p>
+    </section>
+
+    <section id="menu" class="section">
+      <h2>Menu</h2>
+      <div class="menu-grid">
+        <article class="menu-card"><h3>Hookah</h3><ul data-menu="menu_hookah"></ul></article>
+        <article class="menu-card"><h3>Food</h3><ul data-menu="menu_food"></ul></article>
+        <article class="menu-card"><h3>Drinks</h3><ul data-menu="menu_drinks"></ul></article>
+      </div>
+    </section>
+
+    <section id="visit" class="section visit">
+      <div>
+        <h2>Opening hours</h2>
+        <p class="pre" data-site="hours"></p>
+      </div>
+      <div>
+        <h2>Find us</h2>
+        <p data-site="address"></p>
+        <p><a data-site-href="tel" data-site="phone"></a></p>
+        <p><a data-site-href="mailto" data-site="email"></a></p>
+      </div>
+    </section>
+  </main>
+
+  <footer class="footer">
+    <p>© <span id="year"></span> <span data-site="business_name">Champions</span>. Please smoke responsibly. 21+ only for hookah.</p>
+    <p><a href="/login">Staff portal</a></p>
+  </footer>
+
+  <script src="/js/site.js"></script>
+</body>
+</html>

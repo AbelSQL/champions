@@ -1,0 +1,30 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Staff portal</title>
+  <link rel="stylesheet" href="/css/portal.css">
+</head>
+<body>
+  <header class="topbar">
+    <button class="icon-btn menu-toggle" id="menu-toggle" aria-label="Menu">☰</button>
+    <a class="topbar-brand" href="/" title="Open the website"><span class="brand-mark">◆</span> <span id="biz">Champions</span></a>
+    <div class="topbar-right">
+      <div class="bell-wrap">
+        <button class="icon-btn" id="bell" aria-label="Notifications" aria-expanded="false">🔔<span class="badge" id="bell-count" hidden></span></button>
+        <div class="dropdown" id="bell-menu" hidden></div>
+      </div>
+      <span class="who" id="who"></span>
+      <button class="btn btn-ghost btn-small" id="logout">Sign out</button>
+    </div>
+  </header>
+  <div class="layout">
+    <nav class="sidebar" id="sidebar"></nav>
+    <main class="content" id="view" tabindex="-1"><p class="muted">Loading…</p></main>
+  </div>
+  <div class="toast" id="toast" role="status" hidden></div>
+  <div class="tooltip" id="tooltip" hidden></div>
+  <script src="/js/portal.js"></script>
+</body>
+</html>

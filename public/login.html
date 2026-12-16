@@ -1,0 +1,46 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Staff sign in</title>
+  <link rel="stylesheet" href="/css/portal.css">
+</head>
+<body class="login-page">
+  <main class="login-card">
+    <a class="login-brand" href="/"><span class="brand-mark">◆</span> <span id="biz">Champions</span></a>
+    <h1>Staff sign in</h1>
+    <form id="login-form" novalidate>
+      <label>Email <input type="email" name="email" autocomplete="username" required autofocus></label>
+      <label>Password <input type="password" name="password" autocomplete="current-password" required></label>
+      <p class="form-error" id="error" role="alert"></p>
+      <button class="btn btn-block" type="submit">Sign in</button>
+    </form>
+    <p class="muted small">Forgot your password? Ask the owner or a manager to reset it.</p>
+    <p class="small"><a href="/">← Back to website</a></p>
+  </main>
+  <script>
+    fetch('/api/me').then((r) => { if (r.ok) location.replace('/portal'); });
+    fetch('/api/site').then((r) => r.json()).then((s) => { if (s.business_name) document.getElementById('biz').textContent = s.business_name; }).catch(() => {});
+    document.getElementById('login-form').addEventListener('submit', async (e) => {
+      e.preventDefault();
+      const f = e.target, err = document.getElementById('error');
+      err.textContent = '';
+      f.querySelector('button').disabled = true;
+      try {
+        const res = await fetch('/api/auth/login', {
+          method: 'POST', headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ email: f.email.value, password: f.password.value }),
+        });
+        const data = await res.json();
+        if (!res.ok) throw new Error(data.error || 'Could not sign in.');
+        location.replace('/portal');
+      } catch (ex) {
+        err.textContent = ex.message;
+      } finally {
+        f.querySelector('button').disabled = false;
+      }
+    });
+  </script>
+</body>
+</html>
