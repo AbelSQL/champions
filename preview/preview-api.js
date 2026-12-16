@@ -5,7 +5,7 @@
  */
 (function () {
   'use strict';
-  const KEY = 'champions-preview-v3';
+  const KEY = 'champions-preview-v4';
   const SESSION = 'champions-preview-session';
 
   const PERMISSIONS = {
@@ -42,9 +42,9 @@
   function sampleData() {
     const db = { seq: 100, users: [], perms: {}, tips: [], expenses: [], shortages: [], licenses: [], reminders: [], notifications: [], site: {} };
     db.site = {
-      business_name: 'Champions', tagline: 'Hookah Lounge & Restaurant',
-      about: 'Premium hookah, great food and a relaxed atmosphere. Bring your friends, catch the game and stay a while.',
-      address: '123 Main Street, Your City', phone: '(555) 123-4567', email: 'hello@example.com',
+      business_name: 'Champion', tagline: 'Sports Bar & Restaurant',
+      about: 'Catch every game on the big screens with great food, cold drinks and premium hookah. Bring your friends and stay a while.',
+      address: '123 Main Street, Your City', phone: '(703) 379-2535', email: 'hello@example.com',
       hours: 'Mon–Thu: 5pm – 1am\nFri–Sat: 5pm – 3am\nSun: 4pm – 12am',
       menu_hookah: 'Classic Double Apple — $25\nMint Breeze — $25\nBlue Mist — $28\nHouse Signature Mix — $32',
       menu_food: 'Mixed Grill Platter — $24\nChicken Shawarma Wrap — $14\nHummus & Pita — $9\nLoaded Fries — $8',

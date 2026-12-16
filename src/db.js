@@ -115,16 +115,24 @@ CREATE TABLE IF NOT EXISTS site_settings (
 `;
 
 const DEFAULT_SITE = {
-  business_name: 'Champions',
-  tagline: 'Hookah Lounge & Restaurant',
-  about: 'Premium hookah, great food and a relaxed atmosphere. Bring your friends, catch the game and stay a while.',
+  business_name: 'Champion',
+  tagline: 'Sports Bar & Restaurant',
+  about: 'Catch every game on the big screens with great food, cold drinks and premium hookah. Bring your friends and stay a while.',
   address: '123 Main Street, Your City',
-  phone: '(555) 123-4567',
+  phone: '(703) 379-2535',
   email: 'hello@example.com',
   hours: 'Mon–Thu: 5pm – 1am\nFri–Sat: 5pm – 3am\nSun: 4pm – 12am',
   menu_hookah: 'Classic Double Apple — $25\nMint Breeze — $25\nBlue Mist — $28\nHouse Signature Mix — $32',
   menu_food: 'Mixed Grill Platter — $24\nChicken Shawarma Wrap — $14\nHummus & Pita — $9\nLoaded Fries — $8',
   menu_drinks: 'Fresh Mint Lemonade — $6\nMoroccan Tea — $5\nTurkish Coffee — $5\nSoft Drinks — $3',
+};
+
+/** Earlier default website text, replaced on start-up if the owner never changed it. */
+const OLD_SITE_DEFAULTS = {
+  business_name: 'Champions',
+  tagline: 'Hookah Lounge & Restaurant',
+  phone: '(555) 123-4567',
+  about: 'Premium hookah, great food and a relaxed atmosphere. Bring your friends, catch the game and stay a while.',
 };
 
 function openDatabase(file) {
@@ -142,6 +150,8 @@ function openDatabase(file) {
 function seed(db, { ownerEmail, ownerPassword, ownerName }) {
   const insertSetting = db.prepare('INSERT OR IGNORE INTO site_settings (key, value) VALUES (?, ?)');
   for (const [k, v] of Object.entries(DEFAULT_SITE)) insertSetting.run(k, v);
+  const upgrade = db.prepare('UPDATE site_settings SET value = ? WHERE key = ? AND value = ?');
+  for (const [k, old] of Object.entries(OLD_SITE_DEFAULTS)) upgrade.run(DEFAULT_SITE[k], k, old);
 
   const owner = db.prepare("SELECT id FROM users WHERE role = 'owner' LIMIT 1").get();
   if (owner) return null;

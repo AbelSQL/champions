@@ -1,7 +1,7 @@
 {
   "name": "champions-staff-portal",
   "version": "1.0.0",
-  "description": "Website and staff portal for a hookah lounge & restaurant: tips, staff spendings, permissions and license expiry reminders.",
+  "description": "Website and staff portal for Champion Sports Bar & Restaurant: tips, staff spendings, permissions and license expiry reminders.",
   "main": "server.js",
   "private": true,
   "engines": {

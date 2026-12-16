@@ -1,6 +1,6 @@
-# Champions — Hookah Lounge & Restaurant
+# Champion — Sports Bar & Restaurant
 
-A public website plus a staff portal for a hookah lounge and restaurant.
+A public website plus a staff portal for Champion Sports Bar & Restaurant (phone (703) 379-2535).
 
 | Who | What they can do |
 |---|---|

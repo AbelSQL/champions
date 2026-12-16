@@ -166,7 +166,7 @@ test('staff portal end to end', async (t) => {
 
   await t.test('website text is public, editing needs permission', async () => {
     const pub = client();
-    assert.equal((await pub.get('/site')).body.business_name, 'Champions');
+    assert.equal((await pub.get('/site')).body.business_name, 'Champion');
     assert.equal((await pub.put('/site', { tagline: 'x' })).status, 401);
     const r = await owner.put('/site', { tagline: 'Best hookah in town', unknown_key: 'ignored' });
     assert.equal(r.body.tagline, 'Best hookah in town');
