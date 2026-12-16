@@ -528,7 +528,15 @@ function shortageForm(suggest) {
   const catSel = el('select', { name: 'category' }, cats.map((c) => el('option', { value: c }, c)));
   const list = el('datalist', { id: 'shortage-items' });
   const fillList = () => list.replaceChildren(...(suggest[catSel.value] || []).map((n) => el('option', { value: n })));
-  catSel.addEventListener('change', fillList);
+  const otherInput = input({ name: 'other_category', maxlength: 60, placeholder: 'e.g. Cleaning, Kitchen equipment' });
+  const otherCat = field('Which category?', otherInput, 'You chose Other — write the category yourself.');
+  const syncCat = () => {
+    const isOther = catSel.value === 'Other';
+    otherCat.hidden = !isOther;
+    otherInput.required = isOther;
+    if (isOther) otherInput.focus();
+  };
+  catSel.addEventListener('change', () => { fillList(); syncCat(); });
   fillList();
 
   const levels = el('div', { class: 'level-choice span-all', role: 'radiogroup', 'aria-label': 'Status' },
@@ -541,6 +549,7 @@ function shortageForm(suggest) {
 
   const form = el('form', { class: 'form grid-form' },
     field('Category', catSel),
+    otherCat,
     field('What is short?', input({ name: 'item', required: true, maxlength: 120, list: 'shortage-items', placeholder: 'e.g. Blue Mist' })),
     list,
     levels,
@@ -550,6 +559,7 @@ function shortageForm(suggest) {
     el('p', { class: 'form-error span-all', role: 'alert' }),
     el('div', { class: 'span-all' }, el('button', { class: 'btn', type: 'submit' }, 'Send report')));
   sync();
+  otherCat.hidden = true;
   return submitter(form, async (data) => {
     await api('/shortages', { method: 'POST', body: data });
     toast(data.level === 'bought' ? 'Reported. The owner will see what you paid and can pay you back.' : 'Reported. The owner has been notified.');

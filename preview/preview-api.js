@@ -329,13 +329,13 @@
     }
     if (method === 'POST' && path === '/shortages') {
       need('report_shortages');
-      const sh = { category: vOne(body.category, 'Category', SHORTAGE_CATEGORIES), item: vText(body.item, 'What is short (e.g. Blue Mist, ice, Red Bull)', false, 120),
+      const sh = { category: vOne(body.category, 'Category', SHORTAGE_CATEGORIES) === 'Other' ? vText(body.other_category, 'Category name (you chose Other)', false, 60) : body.category, item: vText(body.item, 'What is short (e.g. Blue Mist, ice, Red Bull)', false, 120),
         level: vOne(body.level, 'Status', Object.keys(SHORTAGE_LEVELS)), quantity: vText(body.quantity, 'Quantity', true, 60), notes: vText(body.notes, 'Details', true, 1000), cost: null, expense_id: null };
       const bought = sh.level === 'bought';
       if (bought) {
         sh.cost = vMoney(body.cost, 'How much you paid');
         if (!sh.cost) throw new Bad('Enter how much you paid, so the owner can pay you back.');
-        const e = { id: ++db.seq, user_id: me.id, spent_on: today(), category: SHORTAGE_EXPENSE_CATEGORY[sh.category], amount: sh.cost,
+        const e = { id: ++db.seq, user_id: me.id, spent_on: today(), category: SHORTAGE_EXPENSE_CATEGORY[sh.category] || 'Other', amount: sh.cost,
           description: `Bought ${sh.item}${sh.quantity ? ' (' + sh.quantity + ')' : ''} — shortage report${sh.notes ? ': ' + sh.notes : ''}`.slice(0, 500),
           status: 'pending', reviewed_by: null, reviewed_at: null, created_at: nowSql() };
         db.expenses.push(e); sh.expense_id = e.id;

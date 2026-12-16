@@ -222,6 +222,12 @@ test('staff portal end to end', async (t) => {
     const rn = (await rita.get('/notifications')).body.items;
     assert.ok(rn.some((n) => /handled: Blue Mist/.test(n.title) && /Ordered 2 boxes/.test(n.body)));
 
+    // "Other" needs the waiter to write the category themselves.
+    assert.equal((await rita.post('/shortages', { category: 'Other', item: 'Bleach', level: 'low' })).status, 400);
+    const other = await rita.post('/shortages', { category: 'Other', other_category: 'Cleaning', item: 'Bleach', level: 'bought', cost: 4 });
+    assert.equal(other.body.category, 'Cleaning');
+    assert.equal((await rita.get('/expenses')).body.find((e) => e.id === other.body.expense_id).category, 'Other');
+
     // Deleting an unreviewed purchase removes its spending too.
     const cups = await rita.post('/shortages', { category: 'Supplies (cups, foil, hoses…)', item: 'Cups', level: 'bought', cost: 6 });
     assert.equal((await rita.del(`/shortages/${cups.body.id}`)).status, 200);

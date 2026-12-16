@@ -463,7 +463,9 @@ function createApi(db, config) {
   r.post('/shortages', requirePermission('report_shortages'), h((req, res) => {
     const b = req.body || {};
     const s = {
-      category: v.oneOf(b.category, 'Category', SHORTAGE_CATEGORIES),
+      category: v.oneOf(b.category, 'Category', SHORTAGE_CATEGORIES) === 'Other'
+        ? v.text(b.other_category, 'Category name (you chose Other)', { max: 60 })
+        : b.category,
       item: v.text(b.item, 'What is short (e.g. Blue Mist, ice, Red Bull)', { max: 120 }),
       level: v.oneOf(b.level, 'Status', Object.keys(SHORTAGE_LEVELS)),
       quantity: v.text(b.quantity, 'Quantity', { optional: true, max: 60 }),
@@ -481,7 +483,7 @@ function createApi(db, config) {
       if (bought) {
         // The purchase becomes a spending waiting for approval, so the owner can pay it back.
         const exp = db.prepare("INSERT INTO expenses (user_id, spent_on, category, amount, description) VALUES (?, ?, ?, ?, ?)")
-          .run(req.user.id, todayLocal(), SHORTAGE_EXPENSE_CATEGORY[s.category], s.cost,
+          .run(req.user.id, todayLocal(), SHORTAGE_EXPENSE_CATEGORY[s.category] || 'Other', s.cost,
             `Bought ${s.item}${s.quantity ? ' (' + s.quantity + ')' : ''} — shortage report${s.notes ? ': ' + s.notes : ''}`.slice(0, 500));
         s.expense_id = Number(exp.lastInsertRowid);
       }
